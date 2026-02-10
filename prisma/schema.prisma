@@ -1,0 +1,505 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// AUTHENTICATION & USER MODELS
+// ============================================================
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  passwordHash  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts           Account[]
+  sessions           Session[]
+  profile            UserProfile?
+  trainingPlans      TrainingPlan[]
+  workoutSessions    WorkoutSession[]
+  feedbacks          WeeklyFeedback[]
+  bodyLogs           BodyLog[]
+  achievements       UserAchievement[]
+  notionConnection   NotionConnection?
+
+  theme              String  @default("system")
+  onboardingComplete Boolean @default(false)
+}
+
+// ============================================================
+// USER PROFILE (Onboarding Data)
+// ============================================================
+
+model UserProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt DateTime @updatedAt
+
+  goals               Goal[]
+  weightKg             Float?
+  heightCm             Float?
+  age                  Int?
+  gender               Gender?
+  bodyFatPct           Float?
+  equipment            Equipment[]
+  trainingDaysPerWeek  Int          @default(3)
+  sessionDurationMin   Int          @default(60)
+  preferredDays        DayOfWeek[]
+  experienceLevel      ExperienceLevel @default(BEGINNER)
+
+  healthConditions HealthCondition[]
+}
+
+enum Goal {
+  HYPERTROPHY
+  STRENGTH
+  CONDITIONING
+  ENDURANCE
+  WEIGHT_LOSS
+  GENERAL_FITNESS
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  NON_BINARY
+  PREFER_NOT_TO_SAY
+}
+
+enum ExperienceLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+enum Equipment {
+  BARBELL
+  DUMBBELLS
+  KETTLEBELLS
+  CABLE_MACHINE
+  SMITH_MACHINE
+  LEG_PRESS
+  LAT_PULLDOWN
+  CHEST_PRESS_MACHINE
+  PULL_UP_BAR
+  DIP_STATION
+  HALF_RACK
+  FULL_RACK
+  BENCH_FLAT
+  BENCH_INCLINE
+  RESISTANCE_BANDS
+  TRX_SUSPENSION
+  ROWING_MACHINE
+  TREADMILL
+  STATIONARY_BIKE
+  ASSAULT_BIKE
+  SKI_ERG
+  BATTLE_ROPES
+  PLYO_BOX
+  MEDICINE_BALL
+  SLAM_BALL
+  BODYWEIGHT_ONLY
+}
+
+// ============================================================
+// HEALTH CONDITIONS
+// ============================================================
+
+model HealthCondition {
+  id          String              @id @default(cuid())
+  profileId   String
+  profile     UserProfile         @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  type        HealthConditionType
+  description String?
+  severity    Severity            @default(MODERATE)
+  bodyArea    String?
+  isActive    Boolean             @default(true)
+  createdAt   DateTime            @default(now())
+
+  @@index([profileId])
+}
+
+enum HealthConditionType {
+  INJURY
+  SURGERY
+  PREGNANCY
+  CHRONIC_CONDITION
+  MOBILITY_LIMITATION
+  ALLERGY_MEDICAL
+  OTHER
+}
+
+enum Severity {
+  MILD
+  MODERATE
+  SEVERE
+}
+
+// ============================================================
+// TRAINING PLANS
+// ============================================================
+
+model TrainingPlan {
+  id            String           @id @default(cuid())
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weekNumber    Int
+  startDate     DateTime
+  endDate       DateTime
+  status        PlanStatus       @default(ACTIVE)
+  periodization PeriodizationType?
+
+  aiPromptUsed    String? @db.Text
+  aiResponseRaw   String? @db.Text
+  generationNotes String? @db.Text
+
+  notionPageId   String?
+  notionSyncedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  trainingDays TrainingDay[]
+  feedback     WeeklyFeedback?
+
+  @@unique([userId, weekNumber])
+  @@index([userId, status])
+}
+
+enum PlanStatus {
+  ACTIVE
+  COMPLETED
+  SKIPPED
+  DRAFT
+}
+
+enum PeriodizationType {
+  DELOAD
+  VOLUME
+  INTENSITY
+  PEAK
+  RECOVERY
+  TESTING
+}
+
+model TrainingDay {
+  id                   String        @id @default(cuid())
+  planId               String
+  plan                 TrainingPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  dayOfWeek            DayOfWeek
+  dayNumber            Int
+  name                 String
+  focus                String?
+  warmup               String?       @db.Text
+  cooldown             String?       @db.Text
+  notes                String?       @db.Text
+  estimatedDurationMin Int?
+  trainingStyle        TrainingStyle?
+  sortOrder            Int           @default(0)
+
+  exercises       PlannedExercise[]
+  workoutSessions WorkoutSession[]
+
+  @@index([planId])
+}
+
+enum TrainingStyle {
+  TRADITIONAL_STRENGTH
+  HYPERTROPHY
+  HIIT
+  CROSSFIT_STYLE
+  HYROX_STYLE
+  CIRCUIT
+  SUPERSET
+  EMOM
+  AMRAP
+  TABATA
+  ENDURANCE
+  FUNCTIONAL
+  POWERLIFTING
+}
+
+model PlannedExercise {
+  id            String      @id @default(cuid())
+  trainingDayId String
+  trainingDay   TrainingDay @relation(fields: [trainingDayId], references: [id], onDelete: Cascade)
+
+  exerciseName  String
+  category      ExerciseCategory
+  muscleGroups  String[]
+  equipmentUsed Equipment[]
+
+  sets          Int
+  repsMin       Int?
+  repsMax       Int?
+  reps          String?
+  weightKg      Float?
+  weightNote    String?
+  restSeconds   Int?
+  tempo         String?
+  rpe           Int?
+
+  supersetGroup String?
+  notes         String?     @db.Text
+  sortOrder     Int         @default(0)
+  isOptional    Boolean     @default(false)
+
+  exerciseLogs ExerciseLog[]
+
+  @@index([trainingDayId])
+}
+
+enum ExerciseCategory {
+  COMPOUND
+  ISOLATION
+  CARDIO
+  PLYOMETRIC
+  MOBILITY
+  CORE
+  OLYMPIC_LIFT
+  FUNCTIONAL
+}
+
+// ============================================================
+// WORKOUT LOGGING
+// ============================================================
+
+model WorkoutSession {
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trainingDayId String
+  trainingDay   TrainingDay   @relation(fields: [trainingDayId], references: [id], onDelete: Cascade)
+
+  startedAt     DateTime      @default(now())
+  completedAt   DateTime?
+  status        WorkoutStatus @default(IN_PROGRESS)
+  overallRpe    Int?
+  durationMin   Int?
+  notes         String?       @db.Text
+  mood          Mood?
+
+  exerciseLogs ExerciseLog[]
+
+  @@index([userId, startedAt])
+  @@index([trainingDayId])
+}
+
+enum WorkoutStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+enum Mood {
+  GREAT
+  GOOD
+  OKAY
+  TIRED
+  TERRIBLE
+}
+
+model ExerciseLog {
+  id                String           @id @default(cuid())
+  workoutSessionId  String
+  workoutSession    WorkoutSession   @relation(fields: [workoutSessionId], references: [id], onDelete: Cascade)
+  plannedExerciseId String?
+  plannedExercise   PlannedExercise? @relation(fields: [plannedExerciseId], references: [id], onDelete: SetNull)
+
+  exerciseName String
+  skipped      Boolean @default(false)
+  skipReason   String?
+  notes        String?
+
+  sets SetLog[]
+
+  @@index([workoutSessionId])
+  @@index([plannedExerciseId])
+}
+
+model SetLog {
+  id            String      @id @default(cuid())
+  exerciseLogId String
+  exerciseLog   ExerciseLog @relation(fields: [exerciseLogId], references: [id], onDelete: Cascade)
+
+  setNumber   Int
+  weightKg    Float?
+  reps        Int?
+  durationSec Int?
+  distanceM   Float?
+  rpe         Int?
+  isWarmup    Boolean  @default(false)
+  isDropSet   Boolean  @default(false)
+  isFailure   Boolean  @default(false)
+  completedAt DateTime @default(now())
+
+  @@index([exerciseLogId])
+}
+
+// ============================================================
+// WEEKLY FEEDBACK
+// ============================================================
+
+model WeeklyFeedback {
+  id             String       @id @default(cuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trainingPlanId String       @unique
+  trainingPlan   TrainingPlan @relation(fields: [trainingPlanId], references: [id], onDelete: Cascade)
+
+  overallDifficulty Int?
+  energyLevel       Int?
+  sleepQuality      Int?
+  stressLevel       Int?
+  muscleSoreness    Int?
+  enjoymentRating   Int?
+
+  completedWorkouts Int?
+  totalWorkouts     Int?
+
+  painReports PainReport[]
+
+  generalNotes   String?  @db.Text
+  wantMoreVolume Boolean?
+  wantLessVolume Boolean?
+  wantHarder     Boolean?
+  wantEasier     Boolean?
+
+  aiAnalysis String? @db.Text
+
+  submittedAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model PainReport {
+  id             String         @id @default(cuid())
+  feedbackId     String
+  feedback       WeeklyFeedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  bodyArea       String
+  painLevel      Int
+  description    String?
+  duringExercise String?
+
+  @@index([feedbackId])
+}
+
+// ============================================================
+// BODY / PROGRESS TRACKING
+// ============================================================
+
+model BodyLog {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  logDate      DateTime @default(now())
+
+  weightKg     Float?
+  bodyFatPct   Float?
+  chestCm      Float?
+  waistCm      Float?
+  hipsCm       Float?
+  leftArmCm    Float?
+  rightArmCm   Float?
+  leftThighCm  Float?
+  rightThighCm Float?
+  neckCm       Float?
+  shouldersCm  Float?
+  calfCm       Float?
+  notes        String?
+
+  @@index([userId, logDate])
+}
+
+// ============================================================
+// GAMIFICATION
+// ============================================================
+
+model UserAchievement {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievementKey String
+  unlockedAt     DateTime @default(now())
+  metadata       Json?
+
+  @@unique([userId, achievementKey])
+  @@index([userId])
+}
+
+// ============================================================
+// NOTION INTEGRATION
+// ============================================================
+
+model NotionConnection {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken    String   @db.Text
+  workspaceId    String
+  workspaceName  String?
+  workspaceIcon  String?
+  botId          String
+  databaseId     String?
+  templatePageId String?
+  connectedAt    DateTime @default(now())
+  lastSyncAt     DateTime?
+}
